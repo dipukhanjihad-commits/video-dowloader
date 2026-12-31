@@ -182,14 +182,15 @@ def crawl_query(query):
 # ----------------------------------------------------------------------
 # MAIN
 # ----------------------------------------------------------------------
-def main():
+def main(raw=None):
     print("=" * 65)
     print("  Google Local Search Scraper")
     print("=" * 65)
-    raw = input(
-        "Enter search query(ies), separated by comma or newline:\n"
-        "  e.g.  cafe in dhaka, restaurant in dhaka\n> "
-    ).strip()
+    if raw is None:  # window.py passes the searches in
+        raw = input(
+            "Enter search query(ies), separated by comma or newline:\n"
+            "  e.g.  cafe in dhaka, restaurant in dhaka\n> "
+        ).strip()
 
     queries = [normalize_query(q)
                for chunk in raw.split(",")

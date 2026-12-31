@@ -74,7 +74,7 @@ exit /b
 :run2
 if not exist ".venv\Scripts\python.exe" call :setup
 if not exist ".venv\Scripts\python.exe" exit /b 1
-".venv\Scripts\python.exe" list.py
+".venv\Scripts\python.exe" window.py
 if errorlevel 1 echo The program stopped with an error. See the messages above.
 exit /b
 
@@ -92,7 +92,7 @@ if errorlevel 1 (
     echo The build failed. See the messages above.
     exit /b 1
 )
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --log-level WARN --onefile --console --name local_search --distpath dist --workpath build --specpath build --python-option "X utf8" list.py
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --log-level WARN --onefile --noconsole --name local_search --distpath dist --workpath build --specpath build window.py
 if errorlevel 1 (
     echo The build failed. See the messages above.
     exit /b 1
