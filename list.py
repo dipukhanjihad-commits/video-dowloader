@@ -1,9 +1,15 @@
 import re
+import subprocess
 import time
 import random
-import requests
 import pandas as pd
 from bs4 import BeautifulSoup
+from selenium import webdriver
+from selenium.common.exceptions import (InvalidSessionIdException, NoSuchWindowException,
+                                        TimeoutException, WebDriverException)
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
 from urllib.parse import urljoin, quote_plus, urlparse, parse_qs
 
 # ----------------------------------------------------------------------
@@ -14,16 +20,8 @@ MAX_PAGES   = 30           # max pages per query (safety stop)
 DELAY       = (2.0, 5.0)   # pause between pages (sec)
 QUERY_GAP   = (5.0, 10.0)  # pause between queries (sec)
 
-HEADERS = {
-    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
-    "Accept-Language": "en-US,en;q=0.9",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-}
-
-session = requests.Session()
-session.headers.update(HEADERS)
-session.cookies.set("CONSENT", "YES+cb", domain=".google.com")
+CAPTCHA_WAIT = 600         # time to solve a CAPTCHA in Chrome (sec)
+CARD = "div.NScEGb"
 
 
 # ----------------------------------------------------------------------
@@ -40,20 +38,45 @@ def split_parts(el):
     return [p.strip() for p in raw.split("·") if p.strip()]
 
 
-def fetch(url, retries=3):
-    for attempt in range(retries):
+def make_driver():
+    # Without this, ChromeDriver opens its own black window when the exe has no console.
+    hidden = Service(popen_kw={"creation_flags": getattr(subprocess, "CREATE_NO_WINDOW", 0)})
+    return webdriver.Chrome(service=hidden)
+
+
+def is_captcha(driver):
+    return "/sorry/" in driver.current_url
+
+
+def decline_cookies(driver):
+    for button in driver.find_elements(By.XPATH, "//button[contains(., 'Reject all')]"):
+        driver.execute_script("arguments[0].click();", button)
+        time.sleep(1.5)
+        return
+
+
+def fetch(driver, url):
+    """Load a results page in Chrome and return its HTML, or None if blocked."""
+    try:
+        driver.get(url)
+        decline_cookies(driver)
+        if is_captcha(driver):
+            print("  Google shows a CAPTCHA. Please solve it in the Chrome window…")
+            WebDriverWait(driver, CAPTCHA_WAIT, 2).until(lambda d: not is_captcha(d))
+            print("  CAPTCHA solved.")
         try:
-            r = session.get(url, timeout=30)
-            if r.status_code == 200:
-                low = r.text.lower()
-                if "unusual traffic" in low or "recaptcha" in low:
-                    print("  !! Google served a captcha / block page.")
-                    return None
-                return r.text
-            print(f"  HTTP {r.status_code} – retrying…")
-        except Exception as e:
-            print(f"  Request error: {e} – retrying…")
-        time.sleep(4 * (attempt + 1))
+            WebDriverWait(driver, 15).until(
+                lambda d: d.find_elements(By.CSS_SELECTOR, CARD))
+            time.sleep(1.5)  # let the remaining cards fill in
+        except TimeoutException:
+            pass  # crawl_query reports a page without cards
+        return driver.page_source
+    except TimeoutException:
+        print("  The CAPTCHA was not solved in time.")
+    except (InvalidSessionIdException, NoSuchWindowException):
+        print("  The Chrome window was closed. Keep it open while the search runs.")
+    except WebDriverException as e:
+        print(f"  Chrome error: {(e.msg or '').splitlines()[0] if e.msg else e}")
     return None
 
 
@@ -76,7 +99,7 @@ def build_start_url(query):
 # ----------------------------------------------------------------------
 def parse_results(soup, page_no, query):
     rows = []
-    for card in soup.select("div.NScEGb"):
+    for card in soup.select(CARD):
         name = txt(card.select_one(".HjGrCb"))
         if not name:
             continue
@@ -133,7 +156,7 @@ def parse_results(soup, page_no, query):
 # ----------------------------------------------------------------------
 # CRAWL A SINGLE QUERY (all pages)
 # ----------------------------------------------------------------------
-def crawl_query(query):
+def crawl_query(driver, query):
     all_rows = []
     seen = set()
     url = build_start_url(query)
@@ -147,13 +170,13 @@ def crawl_query(query):
         visited.add(url)
 
         print(f"  [Page {page}] {url[:100]}…")
-        html_text = fetch(url)
+        html_text = fetch(driver, url)
         if not html_text:
             print("  No HTML returned – stopping.")
             break
 
         soup = BeautifulSoup(html_text, "html.parser")
-        if not soup.select_one("div.NScEGb"):
+        if not soup.select_one(CARD):
             print("  No result cards found – stopping.")
             break
 
@@ -205,14 +228,19 @@ def main(raw=None):
         print(f"  • {q}")
 
     all_rows = []
-    for i, query in enumerate(queries, 1):
-        print(f"\n--- [{i}/{len(queries)}] {query} ---")
-        rows = crawl_query(query)
-        all_rows.extend(rows)
-        if i < len(queries):
-            pause = random.uniform(*QUERY_GAP)
-            print(f"  Pausing {pause:.1f}s before next query…")
-            time.sleep(pause)
+    print("Opening Chrome…")
+    driver = make_driver()
+    try:
+        for i, query in enumerate(queries, 1):
+            print(f"\n--- [{i}/{len(queries)}] {query} ---")
+            rows = crawl_query(driver, query)
+            all_rows.extend(rows)
+            if i < len(queries):
+                pause = random.uniform(*QUERY_GAP)
+                print(f"  Pausing {pause:.1f}s before next query…")
+                time.sleep(pause)
+    finally:
+        driver.quit()
 
     if not all_rows:
         print("Nothing scraped – exiting.")
