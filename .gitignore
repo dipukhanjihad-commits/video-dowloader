@@ -39,3 +39,6 @@ desktop.ini
 
 # Personal CV, not part of the extension
 cv.html
+
+# Built programs
+*.exe
