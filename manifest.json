@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Resolution Picker Downloader",
+  "version": "1.0.0",
+  "description": "Detects HLS/MP4 streams and lets you pick 360p, 480p, 720p, or 1080p.",
+  "minimum_chrome_version": "102",
+
+  "permissions": [
+    "webRequest",
+    "downloads",
+    "storage"
+  ],
+
+  "host_permissions": ["<all_urls>"],
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Pick Video Quality"
+  },
+
+  "sandbox": {
+    "pages": ["sandbox.html"]
+  },
+
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://unpkg.com; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' blob: data: https://unpkg.com;"
+  },
+
+  "web_accessible_resources": [
+    {
+      "resources": ["sandbox.html", "ffmpeg-helper.js"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
